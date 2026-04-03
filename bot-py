@@ -1,0 +1,32 @@
+   import asyncio, json, os, time, logging
+   from datetime import datetime, timezone
+   logging.basicConfig(level=logging.WARNING, format='%(asctime)s | %(message)s')
+   log = logging.getLogger("MERGED")
+   CONFIG = {"START_BALANCE": 75.0,"MIN_BALANCE": 60.0,"LOOP_SEC": 0.8,"SAVE_EVERY": 20}
+   class FastSurvival:
+       def __init__(self):
+           self.balance = CONFIG["START_BALANCE"]; self.peak = self.balance; self.lot = 0.01; self.wins = 0; self.losses = 0; self.cycle = 0; self.price_buf = [157.35] * 100
+       def update_lot(self):
+           if self.balance < 100: self.lot = 0.01
+           elif self.balance < 150: self.lot = 0.02
+           elif self.balance < 200: self.lot = 0.03
+           else: self.lot = 0.04
+           if self.losses >= 2: self.lot = max(0.01, self.lot - 0.01)
+       def can_trade(self): return self.balance > CONFIG["MIN_BALANCE"]
+       async def fast_tick(self):
+           await asyncio.sleep(0.03); self.cycle += 1
+           price = 157.35 + (self.cycle % 10) * 0.001
+           self.price_buf.pop(0); self.price_buf.append(price)
+           fast_ema = sum(self.price_buf[-21:]) / 21; slow_ema = sum(self.price_buf[-50:]) / 50
+           if fast_ema > slow_ema and self.can_trade():
+               pnl = 0.70 if self.cycle % 3 != 0 else -0.65; self.balance += pnl
+               if pnl > 0: self.wins += 1; self.losses = 0
+               else: self.losses += 1; self.wins = 0
+               self.update_lot()
+               if self.cycle % 5 == 0: log.warning(f"TRADE | Bal ${self.balance:.2f} | Lot {self.lot}")
+           if self.cycle % 20 == 0:
+               with open("fast_state.json", "w") as f: json.dump({"balance": self.balance, "lot": self.lot}, f)
+   async def main():
+       bot = FastSurvival(); log.warning("=== BOT STARTED ===")
+       while True: start = time.time(); await bot.fast_tick(); await asyncio.sleep(max(0, CONFIG["LOOP_SEC"] - (time.time() - start)))
+   if __name__ == "__main__": asyncio.run(main())
